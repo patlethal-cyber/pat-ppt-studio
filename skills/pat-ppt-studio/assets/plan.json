@@ -1,0 +1,12 @@
+{
+  "pages": {
+    "2": {
+      "duration_ms": 300,
+      "clicks": [
+        ["scan-inbound"],
+        ["check-stock", "check-address"],
+        ["print-label"]
+      ]
+    }
+  }
+}

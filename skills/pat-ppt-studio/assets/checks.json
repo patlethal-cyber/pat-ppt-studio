@@ -1,0 +1,12 @@
+{
+  "count": 2,
+  "clean": true,
+  "forbid": ["替换为正式图片"],
+  "pages": {
+    "2": {
+      "contains": ["入库复核"],
+      "hidden": false,
+      "clicks": [["scan-inbound"], ["check-stock", "check-address"], ["print-label"]]
+    }
+  }
+}

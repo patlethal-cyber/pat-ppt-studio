@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+.DS_Store
+.env*
+*.ppt*
+*.xlsx
+*.docx
+*.pdf
+*.zip
+*.png
+*.jpg
+*.webp
+*.log
+local/
+build/
