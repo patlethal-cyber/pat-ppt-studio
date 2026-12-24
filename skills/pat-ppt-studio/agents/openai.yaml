@@ -1,4 +1,4 @@
 interface:
   display_name: "Pat’s PPT Studio"
-  short_description: "按模板设计企业演示文稿，制作可编辑流程图和分步动画，检查改稿范围"
-  default_prompt: "用 $pat-ppt-studio 读取我的演示文稿和资料，保留已确认的内容，制作一份可编辑、适合现场讲解的新版 PPT。"
+  short_description: "根据内容构思 PPT 画面，选择画风，制作可编辑图示和分步动画，检查改稿与清稿"
+  default_prompt: "用 $pat-ppt-studio 阅读我的资料，根据听众和品牌确定画风，按内容构思关键页面，制作可编辑的 PPT 并逐页检查。"

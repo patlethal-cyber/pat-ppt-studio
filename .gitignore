@@ -14,3 +14,10 @@ __pycache__/
 *.log
 local/
 build/
+
+# Only approved, fictional style studies belong in the distributable skill.
+!skills/pat-ppt-studio/assets/moodboards/illustrated-education.png
+!skills/pat-ppt-studio/assets/moodboards/commercial-product.png
+!skills/pat-ppt-studio/assets/moodboards/consulting-research.png
+!skills/pat-ppt-studio/assets/moodboards/technical-advisory.png
+!skills/pat-ppt-studio/assets/moodboards/investment-editorial.png
