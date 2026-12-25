@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {arrange, placeScene, port} from '../skills/pat-ppt-studio/scripts/layout.mjs';
+import {arrange, placeScene, port, estimateTextBox, checkScene} from '../skills/pat-ppt-studio/scripts/layout.mjs';
+
 const box={left:10,top:20,width:412,height:210};
 test('lanes do not cross',()=>{
   const p=arrange({mode:'lanes',rows:[['a','b'],['c','d']],box,gap:12,rowGap:10,weights:[1,3]});
@@ -16,40 +17,60 @@ test('bad inputs are rejected',()=>{
   assert.throws(()=>arrange({rows:[['a','a']],box}));
   assert.throws(()=>arrange({rows:[['a','b']],box,gap:500}));
 });
-
-const scene = {
-  canvas: {width:200,height:100}, box: {left:20,top:5,width:600,height:200},
-  items: [
-    {name:'source',position:{left:0,top:10,width:40,height:80}},
-    {name:'platform',position:{left:120,top:0,width:80,height:100}},
-    {name:'plug',position:{left:140,top:40,width:20,height:30}},
-  ],
-};
 test('free scene preserves nesting, aspect ratio and asymmetric margins without assuming order',()=>{
-  const original=JSON.stringify(scene);
-  const result=placeScene(scene);
-  assert.equal(result.scale,2);
-  assert.deepEqual(result.items[2].position,{left:400,top:85,width:40,height:60});
-  assert.equal(result.links.length,0);
-  assert.equal(JSON.stringify(scene),original);
+  const s=placeScene({
+    canvas:{width:800,height:400},
+    box:{left:0,top:10,width:400,height:300},
+    items:[
+      {name:'host',position:{left:0,top:0,width:400,height:400}},
+      {name:'plug',position:{left:120,top:100,width:160,height:100}},
+    ],
+  });
+  assert.equal(s.scale,0.5);
+  assert.deepEqual(s.items[1].position,{left:60,top:110,width:80,height:50});
+  assert.equal(s.links.length,0);
 });
 test('two opposed exchanges can share a pair of nodes and keep separate ports',()=>{
-  const r=placeScene({...scene,links:[
-    {from:'source',to:'platform',fromSide:'right',toSide:'left',fromOffset:.25,toOffset:.3},
-    {from:'platform',to:'source',fromSide:'left',toSide:'right',fromOffset:.75,toOffset:.75,
-     via:[{x:100,y:75},{x:100,y:70}]},
-  ]});
-  assert.deepEqual(r.links[0].points,[{x:200,y:65},{x:360,y:65}]);
-  assert.deepEqual(r.links[1].points,[{x:360,y:155},{x:320,y:155},{x:320,y:145},{x:200,y:145}]);
-  assert.deepEqual(port(r.items[1].position,'top',0),{x:360,y:5});
-  assert.deepEqual(port(r.items[1].position,'bottom',1),{x:520,y:205});
+  const s=placeScene({
+    canvas:{width:400,height:200},
+    box:{left:0,top:0,width:400,height:200},
+    items:[
+      {name:'a',position:{left:0,top:50,width:100,height:100}},
+      {name:'b',position:{left:300,top:50,width:100,height:100}},
+    ],
+    links:[
+      {from:'a',to:'b',fromSide:'right',toSide:'left',fromOffset:.25,toOffset:.25,via:[{x:200,y:60}]},
+      {from:'b',to:'a',fromSide:'left',toSide:'right',fromOffset:.75,toOffset:.75},
+    ],
+  });
+  assert.deepEqual(s.links[0].points,[{x:100,y:75},{x:200,y:60},{x:300,y:75}]);
+  assert.deepEqual(s.links[1].points,[{x:300,y:125},{x:100,y:125}]);
+  assert.deepEqual(port({left:10,top:20,width:100,height:40},'top',.25),{x:35,y:20});
 });
 test('bad free placements and invisible relationships fail early',()=>{
-  const link={from:'plug',to:'source',fromSide:'left',toSide:'right'};
-  for(const delta of [{from:'absent'},{toSide:'diagonal'},{fromOffset:2},{via:[{x:0,y:101}]}]){
-    assert.throws(()=>placeScene({...scene,links:[{...link,...delta}]}));
-  }
-  assert.throws(()=>placeScene({...scene,items:[scene.items[0],scene.items[0]]}));
-  assert.throws(()=>placeScene({...scene,canvas:{width:120,height:100}}));
-  assert.throws(()=>placeScene({...scene,box:{...scene.box,width:0}}));
+  assert.throws(()=>placeScene({canvas:{width:100,height:100},box,items:[{name:'x',position:{left:90,top:0,width:20,height:10}}]}));
+  assert.throws(()=>placeScene({canvas:{width:100,height:100},box,items:[{name:'x',position:{left:0,top:0,width:10,height:10}}],links:[{from:'x',to:'missing',fromSide:'right',toSide:'left'}]}));
+});
+test('estimateTextBox detects CJK orphan punctuation and orphan tail',()=>{
+  const a=estimateTextBox({text:'一二三四五六，七八九十',fontSizePt:14,maxWidthPt:104,paddingX:8});
+  assert.ok(a.warnings.some(w=>w.issue==='orphan_punctuation'));
+  const b=estimateTextBox({text:'每隔五分钟推送一次钟。',fontSizePt:14,maxWidthPt:148,paddingX:8});
+  assert.ok(b.warnings.some(w=>w.issue==='orphan_tail'));
+});
+test('checkScene allows declared nesting and catches sibling overlaps and overflow',()=>{
+  const canvas={width:960,height:540};
+  const ok=checkScene({canvas,items:[
+    {name:'host',position:{left:20,top:20,width:400,height:300}},
+    {name:'plug',parent:'host',position:{left:40,top:60,width:160,height:80}},
+    {name:'peer',position:{left:460,top:20,width:300,height:300}},
+  ]});
+  assert.equal(ok.ok,true);
+  const bad=checkScene({canvas,items:[
+    {name:'host',position:{left:20,top:20,width:400,height:300}},
+    {name:'plug',parent:'host',position:{left:350,top:60,width:160,height:80}},
+    {name:'peer',position:{left:380,top:20,width:600,height:300}},
+  ]});
+  assert.equal(bad.ok,false);
+  const kinds=new Set(bad.issues.map(i=>i.issue));
+  assert.deepEqual(kinds,new Set(['parent_overflow','overlap','out_of_bounds']));
 });

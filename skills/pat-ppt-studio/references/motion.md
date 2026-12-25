@@ -1,21 +1,80 @@
-# 先安排讲解状态，再编排动画
+# 全稿连续动画编排与切换
 
-把首帧、关键推进和最终状态放在一起看。每次推进写一句听众新理解了什么。让同一对象保持位置，按逻辑同时显示相关标注。并行的动作可同时出现，等待和回传按真实顺序解释。对照性阅读可以保持静态。教学页可以通过角色动作引导观察，咨询报告里优先突出证据位置与变化。
+动画不是给某一张复杂页临时打的补丁，而是**贯穿整套演示的叙事节奏**。观众在现场放映时，希望每一页都像同一位讲者在自然推进思路，而不是「第 1 页静态大字墙 → 第 2 页突然 4 次点击 → 第 3 页死回静态大表格」。
 
-使用宿主支持的效果，先核实已有时间线、可编辑分组和实际播放。下方脚本只支持简单分组淡入。需要路径、擦除或复杂状态替换时，使用支持相应能力的宿主并另做放映验证。只有静态效果时如实交代。
+## 整套稿件的连续性原则（Deck-Level Choreography）
 
-## 本地 PPTX 的分组淡入
+现场讲解、汇报或培训场景默认执行全稿动画编排；若按使用场景明显用于静态自阅或仅发文档/PDF（不要求用户说出特定口令），则整体跳过点击动画：
 
-1. 确定第一帧要保留的对象。标题、图例、旧流程通常先出现，下面的点击序列中省略这些对象。为每次点击写明听众需要看懂的新内容。
-2. 在 PowerPoint 选择窗格或制图程序中给需要单独控制的顶层对象取唯一名称。图和说明可以组成一个组，也可以在同一次点击中列出多个对象。使用 inspect 的 --names 核实名称。
-3. 以 [仓储示例](../assets/plan.json) 为例，第二页先展示扫描，再同时显示库存和地址检查，第三次出现打印标签。示例中的页码、动作和文字都要按本次要求修改。序号按文件中的实际放映顺序计数，包含隐藏页。
-4. 在本地工作区创建独立计划和验收条件。验收条件来自客户原要求，不能从输出反推。下列命令假定从技能根目录运行。
+1. **全稿统一页间过渡（Transitions）**：
+   - 第 2 页至末页默认配置统一克制的页间切换，让翻页连贯顺滑；
+   - **同一对象、同一曲线或同一结构跨页延续演化时**，优先使用原生 **`morph`（平滑切换，`duration_ms: 650–800`）**；
+   - 常规章节/主题切换统一使用轻柔 **`fade`（淡出淡入，`duration_ms: 350–450`）**，避免花哨旋转/弹跳。
+2. **绝大多数内容页都编排 2–4 步核心推进**：
+   - 短稿（3–5 页）应让**每一页内容页**都有与讲述逻辑匹配的 2–4 步点击推进；长稿动画覆盖率建议 **≥ 70%**（封面与纯章节过渡页可静态）；
+   - **首帧设计**：标题、背景主视觉骨架、坐标轴或系统域表头留在首帧，让观众先看清“舞台”与“问题”；
+   - **推进逻辑**：按「提出常态 → 点击揭示异常/冲突 → 点击展开机制/证据（优先用 `wipe` 沿方向展开） → 点击落出结论/数字」的节奏逐层揭示，严禁把孤立的一页做成动画孤岛。
+   - 静态阅读场景整体省略点击动画，并在 `deck.py audit` 时使用 `--mode read`。
+
+## 原生动画与切换能力（`scripts/motion.py`）
+
+兼容简单列表与富配置对象，写入标准 PresentationML 原生时间线与切换：
+
+- **进入效果（`entr`）**：`fade`（淡入）、`wipe`（方向擦除，`direction: "right" | "left" | "up" | "down"`，最适合箭头、曲线推进与时间轴）、`appear`（即时出现）、`fly`（轻滑入，`from_bottom/left/right/top`）。
+- **退出效果（`exit`）**：`fade-out`、`wipe-out`、`disappear`。同一位置新旧状态切换时，将旧对象 `fade-out` 与新对象 `fade`（`trigger: "with"`）放进同一次点击，实现原地替换。
+- **触发时序**：每组第 1 项为 `click`，后续项默认 `with`（同步），也支持 `after`（上一项结束后顺接）、`delay_ms` 与单项 `duration_ms`。
+- **页间切换（`transition`）**：`"morph"` / `{"type": "morph", "duration_ms": 700, "option": "byObject"}`（自带 `fade` 兼容回退）或 `"fade"` / `{"type": "fade", "duration_ms": 400}` / `"wipe"`。
+
+## 全稿配置示例（3 页连续编排）
+
+```json
+{
+  "pages": {
+    "1": {
+      "duration_ms": 300,
+      "clicks": [
+        [{"target": "gap-zone", "effect": "wipe", "direction": "right", "duration_ms": 420}],
+        [{"target": "evidence-9-of-120", "effect": "fade", "duration_ms": 320}]
+      ]
+    },
+    "2": {
+      "transition": {"type": "fade", "duration_ms": 400},
+      "duration_ms": 300,
+      "clicks": [
+        [{"target": "arrow-push", "effect": "wipe", "direction": "right", "duration_ms": 400}],
+        [{"target": "offline-cache", "effect": "fade"}],
+        [
+          {"target": "arrow-pull", "effect": "wipe", "direction": "left", "duration_ms": 420},
+          {"target": "arrow-reply", "effect": "wipe", "direction": "right", "trigger": "after", "delay_ms": 80, "duration_ms": 420}
+        ],
+        [{"target": "alarm-recheck", "effect": "fade"}]
+      ]
+    },
+    "3": {
+      "transition": {"type": "morph", "duration_ms": 700, "option": "byObject"},
+      "duration_ms": 300,
+      "clicks": [
+        [{"target": "phase1-ota-callout", "effect": "fade"}],
+        [{"target": "phase2-gate-and-scope", "effect": "wipe", "direction": "right", "duration_ms": 400}]
+      ]
+    }
+  }
+}
+```
+
+## 执行与校验命令
 
 ```sh
 python3 scripts/deck.py inspect static.pptx --names
 python3 scripts/motion.py apply static.pptx plan.json show.pptx
+python3 scripts/deck.py audit show.pptx --mode present
+python3 scripts/render.py show.pptx preview --sheet --blur --click-frames 1,2,3
 python3 scripts/deck.py check show.pptx checks.json
 python3 scripts/deck.py diff static.pptx show.pptx --lock-text
 ```
 
-仅支持无时间线的普通 PPTX 页面。每个对象只能进入一次，每次点击的第一个对象由点击触发，同组其余对象同时出现。名称有歧义、目标不存在、目标页已有动画、带签名或输出已存在时停止。脚本不会自动拆组。核对脚本按对象顺序读取本工具生成的简单序列，无法证明复杂外部时间线和实际放映时长。最后应在 PowerPoint 中检查首屏、逐次点击、返回上一页和最终画面。
+## 安全边界
+
+- 目标页已有动画或切换时默认拒绝覆盖，保护用户手改；仅当用户明确同意重做时在副本对应页加 `"replace": true`。
+- 同一次点击出现的多元素优先打成一个顶层 `p:grpSp` 组合并赋予唯一名称；单独做 `wipe` 的箭头/曲线单列命名。
+- 同一对象最多进入一次、退出一次，且不能先退出后进入。`render.py --click-frames` 展开的静态帧用于核对首帧与每步增量，实际放映节奏建议在 PowerPoint 放映模式中抽检。

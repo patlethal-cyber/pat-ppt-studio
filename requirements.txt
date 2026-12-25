@@ -1,1 +1,6 @@
 lxml>=5.3,<7
+# Optional for scripts/render.py (PDF->PNG & contact/blur sheets):
+# pymupdf>=1.24
+# pillow>=10.0
+# Optional for programmatic PPTX creation in Python hosts:
+# python-pptx>=1.0

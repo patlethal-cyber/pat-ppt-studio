@@ -1,4 +1,4 @@
-/** Native shape layout: return geometry and bindings for a host PPTX renderer. */
+/** Native shape layout, CJK text-fit estimation, and overlap checks for PPTX renderers. */
 export function arrange({rows, box, mode='flow', gap=34, rowGap=20, weights}) {
   if (!['flow','lanes','matrix','stack'].includes(mode)) throw Error('Unsupported layout');
   if (!Array.isArray(rows) || !rows.length || !Array.isArray(rows[0]) || !rows[0].length)
@@ -102,4 +102,128 @@ export function placeScene({canvas, box, items, links = []}) {
     return {from, to, fromSide, toSide, points};
   });
   return {items: placed, links: edges, scale};
+}
+
+const CJK_RE = /[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/;
+const NO_START_PUNCT = new Set('，。、；：！？）》】」』”’.,;:!?)]}');
+
+function charAdvanceEm(ch) {
+  if (CJK_RE.test(ch)) return 1.02;
+  if (ch === ' ') return 0.30;
+  if (/[A-ZMW@#%&]/.test(ch)) return 0.68;
+  if (/[ilI1.,:;|!'`()[\]]/.test(ch)) return 0.34;
+  return 0.56;
+}
+
+/** Estimate wrapped lines, box height, and CJK line-break risks in points. */
+export function estimateTextBox({
+  text, fontSizePt, maxWidthPt, lineHeight = 1.38, paddingX = 8, paddingY = 6,
+}) {
+  if (typeof text !== 'string' || !Number.isFinite(fontSizePt) || fontSizePt <= 0 ||
+      !Number.isFinite(maxWidthPt) || maxWidthPt <= paddingX * 2) {
+    throw Error('Provide text, positive fontSizePt, and maxWidthPt > 2*paddingX');
+  }
+  const usable = maxWidthPt - paddingX * 2;
+  const lines = [];
+  const warnings = [];
+  let maxLineW = 0;
+
+  for (const para of text.split('\n')) {
+    if (!para) {
+      lines.push('');
+      continue;
+    }
+    let cur = '';
+    let curW = 0;
+    let paraLines = 0;
+    for (const ch of para) {
+      const w = charAdvanceEm(ch) * fontSizePt;
+      if (cur && curW + w > usable) {
+        lines.push(cur);
+        maxLineW = Math.max(maxLineW, curW);
+        paraLines++;
+        if (NO_START_PUNCT.has(ch)) {
+          warnings.push({issue: 'orphan_punctuation', line: lines.length + 1, char: ch});
+        }
+        cur = ch === ' ' ? '' : ch;
+        curW = ch === ' ' ? 0 : w;
+      } else {
+        cur += ch;
+        curW += w;
+      }
+    }
+    if (cur) {
+      lines.push(cur);
+      maxLineW = Math.max(maxLineW, curW);
+      if (paraLines > 0 && cur.trim().length <= 2 &&
+          [...cur.trim()].every(c => CJK_RE.test(c) || NO_START_PUNCT.has(c))) {
+        warnings.push({issue: 'orphan_tail', line: lines.length, text: cur.trim()});
+      }
+    }
+  }
+  const estHeight = Math.round((lines.length * fontSizePt * lineHeight + paddingY * 2) * 10) / 10;
+  return {
+    lines,
+    lineCount: lines.length,
+    estimatedWidthPt: Math.round((maxLineW + paddingX * 2) * 10) / 10,
+    estimatedHeightPt: estHeight,
+    warnings,
+  };
+}
+
+/** Check bounding boxes for out-of-bounds, parent overflow, and unintended sibling overlaps. */
+export function checkScene({canvas, items, minMargin = 0}) {
+  const width = canvas?.width, height = canvas?.height;
+  if (![width, height, minMargin].every(Number.isFinite) || width <= 0 || height <= 0 || minMargin < 0) {
+    throw Error('Invalid canvas or minMargin');
+  }
+  if (!Array.isArray(items) || !items.length) throw Error('Provide non-empty items');
+  const byName = new Map();
+  const issues = [];
+  for (const it of items) {
+    if (!it?.name || !validFrame(it.position)) throw Error('Invalid item in checkScene');
+    byName.set(it.name, it);
+    const p = it.position;
+    if (p.left < minMargin || p.top < minMargin ||
+        p.left + p.width > width - minMargin || p.top + p.height > height - minMargin) {
+      issues.push({issue: 'out_of_bounds', item: it.name});
+    }
+  }
+  const ancestors = name => {
+    const out = new Set();
+    let cur = byName.get(name)?.parent;
+    while (cur && !out.has(cur)) {
+      out.add(cur);
+      cur = byName.get(cur)?.parent;
+    }
+    return out;
+  };
+  for (const it of items) {
+    if (it.parent) {
+      const par = byName.get(it.parent);
+      if (!par) {
+        issues.push({issue: 'unknown_parent', item: it.name, parent: it.parent});
+      } else {
+        const c = it.position, p = par.position;
+        if (c.left < p.left || c.top < p.top ||
+            c.left + c.width > p.left + p.width || c.top + c.height > p.top + p.height) {
+          issues.push({issue: 'parent_overflow', item: it.name, parent: it.parent});
+        }
+      }
+    }
+  }
+  for (let i = 0; i < items.length; i++) {
+    for (let j = i + 1; j < items.length; j++) {
+      const a = items[i], b = items[j];
+      if (a.allowOverlap || b.allowOverlap) continue;
+      if (ancestors(a.name).has(b.name) || ancestors(b.name).has(a.name)) continue;
+      const pa = a.position, pb = b.position;
+      const ix = Math.min(pa.left + pa.width, pb.left + pb.width) - Math.max(pa.left, pb.left);
+      const iy = Math.min(pa.top + pa.height, pb.top + pb.height) - Math.max(pa.top, pb.top);
+      if (ix > 0.5 && iy > 0.5) {
+        issues.push({issue: 'overlap', items: [a.name, b.name], area: Math.round(ix * iy)});
+      }
+    }
+  }
+  return {ok: issues.length === 0, issues};
 }
